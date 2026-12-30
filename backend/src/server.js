@@ -5,6 +5,12 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error('PORT must be an integer between 1 and 65535');
 }
 
-app.listen(port, () => {
+app.listen(port, (error) => {
+  if (error) {
+    console.error(`Failed to start Notes API on port ${port}: ${error.message}`);
+    process.exitCode = 1;
+    return;
+  }
+
   console.log(`Notes API listening on port ${port}`);
 });
