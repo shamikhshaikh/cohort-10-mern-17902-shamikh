@@ -6,9 +6,9 @@ import { expect } from 'chai';
 describe('Server startup', () => {
   it('exits with an error instead of reporting success when the port is occupied', async () => {
     const listener = createServer().listen(0);
-    await once(listener, 'listening');
 
     try {
+      await once(listener, 'listening');
       const port = String(listener.address().port);
       const result = spawnSync(process.execPath, ['src/server.js'], {
         env: { ...process.env, PORT: port },
