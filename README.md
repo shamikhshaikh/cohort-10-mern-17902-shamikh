@@ -28,6 +28,14 @@ Use MySQL 8.4 with the MySQL command-line client. From `backend`, copy
 `DB_PASSWORD` and `DB_NAME`. Use a dedicated local account with a nonempty
 password. Keep the password in the ignored `.env` file.
 
+In `.env`, enclose passwords containing special characters or leading or
+trailing whitespace in double quotes. The parser may treat an unquoted
+`#` as the start of a comment, truncating the password.
+
+```ini
+DB_PASSWORD="My#StrongPassword"
+```
+
 In the MySQL client, sign in as a local administrator and run
 `SELECT @@GLOBAL.partial_revokes;` before choosing the grant below.
 
