@@ -28,13 +28,34 @@ Use MySQL 8.4 with the MySQL command-line client. From `backend`, copy
 `DB_PASSWORD` and `DB_NAME`. Use a dedicated local account with a nonempty
 password. Keep the password in the ignored `.env` file.
 
-For the example database name, run these statements as a local administrator
-in the MySQL client. Create the account first if it does not already exist.
+In the MySQL client, sign in as a local administrator and run
+`SELECT @@GLOBAL.partial_revokes;` before choosing the grant below.
+
+- If the result is **0** (default), use the SQL as written. In a database-level
+  grant, `_` normally matches one character. Escaping it prevents the grant
+  from also matching names like `notesXapp`.
+- If the result is **1**, replace the entire `ON` line with
+  ``ON `notes_app`.*`` (no backslash). MySQL treats the underscore literally
+  in this mode. Leave the server setting unchanged.
+
+Replace the password
+placeholder below with a strong local password before running the SQL.
+Use the same password for `DB_PASSWORD` in `backend/.env`. If the account
+already exists, `CREATE USER IF NOT EXISTS` keeps its existing password.
+Use `notes_app` for the application, never `root`.
 
 ```sql
 CREATE DATABASE IF NOT EXISTS notes_app CHARACTER SET utf8mb4;
-GRANT SELECT, INSERT, UPDATE, DELETE ON notes_app.* TO 'notes_app'@'localhost';
+CREATE USER IF NOT EXISTS 'notes_app'@'localhost'
+  IDENTIFIED BY '<replace-with-a-strong-local-password>';
+GRANT SELECT, INSERT, UPDATE, DELETE
+ON `notes\_app`.*
+TO 'notes_app'@'localhost';
 ```
+
+If you used the earlier
+unescaped grant, check `SHOW GRANTS FOR 'notes_app'@'localhost';` as an
+administrator. Adding a narrower grant does not remove an existing broader one.
 
 From `backend`, load the schema with an account that can create tables and
 foreign keys. Replace the connection details below if yours differ.
@@ -46,7 +67,8 @@ npm run db:check
 
 Running the SQL again creates missing tables and preserves existing rows.
 It does not migrate existing tables. The check uses the application account
-to verify both tables and their columns without reading any rows.
+to verify the expected columns, a unique index on `users.email` and the
+foreign key from `notes.user_id` to `users.id` without reading application rows.
 
 If MySQL reports `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED` on a fresh login, set
 `DB_SERVER_PUBLIC_KEY` in `.env` to the trusted local MySQL server's public

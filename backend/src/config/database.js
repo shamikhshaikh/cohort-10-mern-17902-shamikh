@@ -12,19 +12,20 @@ export function databaseConfig(env) {
     throw new Error('DB_PORT must be an integer between 1 and 65535');
   }
 
-  return {
+  const config = {
     host: env.DB_HOST,
     port,
     user: env.DB_USER,
     password: env.DB_PASSWORD,
     database: env.DB_NAME,
   };
+
+  if (env.DB_SERVER_PUBLIC_KEY?.trim()) {
+    config.serverPublicKey = env.DB_SERVER_PUBLIC_KEY;
+  }
+  return config;
 }
 
 export function createDatabasePool() {
-  const config = databaseConfig(process.env);
-  if (process.env.DB_SERVER_PUBLIC_KEY) {
-    config.serverPublicKey = process.env.DB_SERVER_PUBLIC_KEY;
-  }
-  return mysql.createPool(config);
+  return mysql.createPool(databaseConfig(process.env));
 }
