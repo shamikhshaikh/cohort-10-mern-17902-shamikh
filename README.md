@@ -28,13 +28,35 @@ Use MySQL 8.4 with the MySQL command-line client. From `backend`, copy
 `DB_PASSWORD` and `DB_NAME`. Use a dedicated local account with a nonempty
 password. Keep the password in the ignored `.env` file.
 
-In `.env`, enclose passwords containing special characters or leading or
-trailing whitespace in double quotes. The parser may treat an unquoted
-`#` as the start of a comment, truncating the password.
+Both `npm start` and `npm run db:check` use Node’s built-in
+`--env-file-if-exists=.env` parser. Replace the blank `DB_PASSWORD=` line
+in `backend/.env`. An unquoted `#` starts a comment and cuts off the rest
+of the password. Unquoted values also lose leading and trailing spaces.
+
+- Prefer **single quotes**. They preserve spaces, `#`, double quotes and
+  backslashes, including the two literal characters `\n`.
+- If the password contains an apostrophe, use **backticks** if available.
+  They also preserve literal `\n`. Use **double quotes** only if the password
+  contains neither `"` nor literal `\n`. Double quotes turn `\n` into a line
+  break. All three quoted forms can span lines for an actual newline.
+- Choose a delimiter absent from the password. Node stops at the first
+  matching delimiter, even after a backslash. Do not double backslashes
+  to escape them. If all three delimiters occur, or an apostrophe and a
+  backtick occur with literal `\n`, no quoted form preserves the value.
+  If quoting is also required (for example, because of `#`), choose a
+  different password.
+
+Examples (use only one line and substitute your own password):
 
 ```ini
-DB_PASSWORD="My#StrongPassword"
+DB_PASSWORD='My#StrongPassword'
+DB_PASSWORD='  path\notes  '
+DB_PASSWORD=`Sam's"Notes"#1`
+DB_PASSWORD="Sam's`Notes#1"
 ```
+
+These quoting rules apply only to `.env`. For the SQL example below,
+choose a password without apostrophes or backslashes to avoid SQL escaping.
 
 In the MySQL client, sign in as a local administrator and run
 `SELECT @@GLOBAL.partial_revokes;` before choosing the grant below.
