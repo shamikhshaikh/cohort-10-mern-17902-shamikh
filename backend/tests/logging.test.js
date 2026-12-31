@@ -7,14 +7,26 @@ import { AppError } from '../src/app-error.js';
 import { createApp } from '../src/app.js';
 import { createLogger } from '../src/config/logger.js';
 
+/**
+ * @typedef {object} LogRecord
+ * @property {number} level
+ * @property {number} time
+ * @property {string} msg
+ * @property {number} [responseTime]
+ * @property {import('../src/middleware/http-logger.js').RequestLog} [req]
+ * @property {import('../src/middleware/http-logger.js').ResponseLog} [res]
+ */
+
 describe('Application logger', () => {
   it('defaults to info and filters messages at the configured threshold', () => {
+    /** @type {Array<[string, string[]]>} */
     const cases = [
       ['', ['info', 'error']],
       ['error', ['error']],
       ['debug', ['debug', 'info', 'error']],
     ];
     for (const [level, expected] of cases) {
+      /** @type {string[]} */
       const messages = [];
       const log = createLogger(level, { write: line => messages.push(JSON.parse(line).msg) });
       log.debug('debug');
@@ -24,7 +36,8 @@ describe('Application logger', () => {
     }
   });
 
-  for (const level of [undefined, 'invalid', 'trace', 'debug', 'info', 'warn', 'error', 'fatal']) {
+  const unsupported = [undefined, '', 'invalid', 'silent', 'INFO'];
+  for (const level of [...unsupported, 'trace', 'debug', 'info', 'warn', 'error', 'fatal']) {
     it(`initializes LOG_LEVEL=${level} in isolation and writes JSON to stderr`, () => {
       const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
         import log from './src/config/logger.js';
@@ -36,12 +49,26 @@ describe('Application logger', () => {
       });
       expect(result.status).to.equal(0);
       expect(result.stdout).to.equal('');
-      const expected = !level || level === 'invalid' ? 'info' : level;
+      const expected = unsupported.includes(level) ? 'info' : level;
       expect(JSON.parse(result.stderr).msg).to.equal(expected);
     });
   }
 
+  it('keeps fatal startup diagnostics visible with LOG_LEVEL=silent', () => {
+    const result = spawnSync(process.execPath, ['src/server.js'], {
+      env: { LOG_LEVEL: 'silent', PORT: '0' },
+      encoding: 'utf8',
+      timeout: 3000,
+    });
+    expect(result.status).to.equal(1);
+    expect(result.stdout).to.equal('');
+    const diagnostic = JSON.parse(result.stderr);
+    expect(diagnostic.level).to.equal(60);
+    expect(diagnostic.msg).to.include('PORT');
+  });
+
   it('retains safe diagnostic context and fixed messages without exception data', () => {
+    /** @type {LogRecord[]} */
     const logs = [];
     const log = createLogger('info', { write: line => logs.push(JSON.parse(line)) });
     const err = new Error('secret-driver-message');
@@ -55,6 +82,7 @@ describe('Application logger', () => {
   });
 
   it('does not copy raw exceptions into messages or stacks', () => {
+    /** @type {string[]} */
     const logs = [];
     const log = createLogger('info', { write: line => logs.push(line) });
     const err = new Error('secret-driver-details');
@@ -67,6 +95,7 @@ describe('Application logger', () => {
   });
 
   it('preserves Pino timestamps despite root and child time bindings', () => {
+    /** @type {LogRecord[]} */
     const records = [];
     const log = createLogger('info', { write: line => records.push(JSON.parse(line)) });
     const start = Date.now();
@@ -86,6 +115,7 @@ describe('Application logger', () => {
   });
 
   it('filters persistent bindings on the root, children and grandchildren', () => {
+    /** @type {string[]} */
     const lines = [];
     const log = createLogger('info', { write: line => lines.push(line) });
     log.setBindings({
@@ -100,6 +130,7 @@ describe('Application logger', () => {
     grandchild.warn('Grandchild');
 
     expect(lines.join('')).not.to.include('secret');
+    /** @type {LogRecord[]} */
     const records = lines.map(line => JSON.parse(line));
     expect(records).to.have.length(3);
     expect(records[0]).to.include({ userId: 7, level: 30, pid: process.pid });
@@ -108,6 +139,7 @@ describe('Application logger', () => {
   });
 
   it('rejects invalid direct and persistent metadata without losing valid values', () => {
+    /** @type {LogRecord[]} */
     const records = [];
     const log = createLogger('info', { write: line => records.push(JSON.parse(line)) });
     const bad = {
@@ -128,6 +160,7 @@ describe('Application logger', () => {
   });
 
   it('supports fixed messages and rejects interpolation without printing its arguments', () => {
+    /** @type {string[]} */
     const lines = [];
     const log = createLogger('info', { write: line => lines.push(line) });
     log.info('Ready');
@@ -135,6 +168,7 @@ describe('Application logger', () => {
     log.info('Operation %s', 'secret');
     log.error({ operation: 'connect' }, 'Error %s', 'secret');
     expect(lines.join('')).not.to.include('secret');
+    /** @type {LogRecord[]} */
     const records = lines.map(line => JSON.parse(line));
     expect(records[0].msg).to.equal('Ready');
     expect(records[1]).to.include({ event: 'server.started', port: 3000, msg: 'Server started' });
@@ -144,6 +178,7 @@ describe('Application logger', () => {
   });
 
   it('removes sensitive structured fields from activity logs', () => {
+    /** @type {string[]} */
     const logs = [];
     const log = createLogger('info', { write: line => logs.push(line) });
     log.info({
@@ -182,14 +217,21 @@ describe('AppError', () => {
 });
 
 describe('HTTP logging and error handling', () => {
+  /** @type {LogRecord[]} */
   const logs = [];
+  /** @type {import('node:http').Server} */
   let server;
+  /** @type {string} */
   let url;
 
   before(async () => {
     const routes = Router();
     routes.use(json());
-    routes.post('/activity', (req, res) => {
+    routes.post('/activity', /**
+     * @param {import('express').Request<{}, unknown, {password?: string}>} req
+     * @param {import('express').Response} res
+     * @returns {void}
+     */ (req, res) => {
       req.log.info({
         event: 'request.processed',
         userId: 42,
@@ -240,7 +282,11 @@ describe('HTTP logging and error handling', () => {
       throw new AppError(409, 'EMAIL_ALREADY_EXISTS');
     });
     routes.get('/failure', async () => {
-      throw new Error('secret-database-password');
+      try {
+        throw new Error('secret-database-password');
+      } catch (error) {
+        throw error;
+      }
     });
     routes.get('/partial', (req, res) => {
       res.write('partial');
@@ -249,63 +295,85 @@ describe('HTTP logging and error handling', () => {
 
     const logger = createLogger('info', { write: line => logs.push(JSON.parse(line)) });
     server = createApp(logger, routes).listen(0, '127.0.0.1');
-    await once(server, 'listening');
-    url = 'http://127.0.0.1:' + server.address().port;
+    try {
+      await once(server, 'listening');
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('Expected a TCP listener');
+      url = 'http://127.0.0.1:' + address.port;
+    } catch (error) {
+      throw error;
+    }
   });
 
   beforeEach(() => { logs.length = 0; });
   after(() => new Promise(resolve => server.close(resolve)));
 
   it('correlates a parsed activity request with exactly one completion log', async () => {
-    const response = await fetch(url + '/activity?token=secret', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer secret',
-        Cookie: 'session=secret',
-      },
-      body: JSON.stringify({ password: 'secret', nested: [{ token: 'secret' }] }),
-    });
-    const requestId = response.headers.get('x-request-id');
-    expect(await response.json()).to.deep.equal({ requestId, parsed: true });
-    expect(logs).to.have.length(2);
-    expect(logs[0]).to.include({ event: 'request.processed', userId: 42 });
-    expect(logs[1].res).to.include({ route: '/activity', statusCode: 200 });
-    for (const log of logs) expect(log.req.requestId).to.equal(requestId);
-    expect(JSON.stringify(logs)).not.to.include('secret');
+    try {
+      const response = await fetch(url + '/activity?token=secret', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer secret',
+          Cookie: 'session=secret',
+        },
+        body: JSON.stringify({ password: 'secret', nested: [{ token: 'secret' }] }),
+      });
+      const requestId = response.headers.get('x-request-id');
+      expect(await response.json()).to.deep.equal({ requestId, parsed: true });
+      expect(logs).to.have.length(2);
+      expect(logs[0]).to.include({ event: 'request.processed', userId: 42 });
+      expect(logs[1].res).to.include({ route: '/activity', statusCode: 200 });
+      for (const log of logs) expect(log.req.requestId).to.equal(requestId);
+      expect(JSON.stringify(logs)).not.to.include('secret');
+    } catch (error) {
+      throw error;
+    }
   });
 
   it('protects request bindings while preserving correlation and one completion', async () => {
-    const response = await fetch(url + '/bindings');
-    const { id } = await response.json();
-    expect(id).to.equal(response.headers.get('x-request-id'));
-    expect(logs).to.have.length(4);
-    for (const log of logs) expect(log.req.requestId).to.equal(id);
-    expect(logs[1]).to.include({ level: 50, userId: 9 });
-    expect(logs[2]).to.include({ userId: 9, noteId: 4, event: 'request.processed' });
-    expect(logs.filter(log => log.res)).to.have.length(1);
-    expect(logs[3].res.statusCode).to.equal(200);
-    expect(JSON.stringify(logs)).not.to.include('secret');
+    try {
+      const response = await fetch(url + '/bindings');
+      const { id } = await response.json();
+      expect(id).to.equal(response.headers.get('x-request-id'));
+      expect(logs).to.have.length(4);
+      for (const log of logs) expect(log.req.requestId).to.equal(id);
+      expect(logs[1]).to.include({ level: 50, userId: 9 });
+      expect(logs[2]).to.include({ userId: 9, noteId: 4, event: 'request.processed' });
+      expect(logs.filter(log => log.res)).to.have.length(1);
+      expect(logs[3].res.statusCode).to.equal(200);
+      expect(JSON.stringify(logs)).not.to.include('secret');
+    } catch (error) {
+      throw error;
+    }
   });
 
   it('keeps the original 409 response and warning after attempted mutation', async () => {
-    const response = await fetch(url + '/mutated');
-    expect(response.status).to.equal(409);
-    expect(await response.json()).to.deep.equal({
-      error: { code: 'CONFLICT', message: 'Conflict', requestId: response.headers.get('x-request-id') },
-    });
-    expect(logs).to.have.length(1);
-    expect(logs[0].level).to.equal(40);
-    expect(logs[0].res).to.include({ statusCode: 409, errorCode: 'CONFLICT' });
-    expect(JSON.stringify(logs)).not.to.include('secret');
+    try {
+      const response = await fetch(url + '/mutated');
+      expect(response.status).to.equal(409);
+      expect(await response.json()).to.deep.equal({
+        error: { code: 'CONFLICT', message: 'Conflict', requestId: response.headers.get('x-request-id') },
+      });
+      expect(logs).to.have.length(1);
+      expect(logs[0].level).to.equal(40);
+      expect(logs[0].res).to.include({ statusCode: 409, errorCode: 'CONFLICT' });
+      expect(JSON.stringify(logs)).not.to.include('secret');
+    } catch (error) {
+      throw error;
+    }
   });
 
   it('ignores malformed HTTP metadata without interrupting a request', async () => {
-    const response = await fetch(url + '/metadata');
-    expect(response.status).to.equal(204);
-    expect(logs).to.have.length(3);
-    expect(logs[0]).not.to.have.property('res');
-    expect(JSON.stringify(logs)).not.to.include('secret');
+    try {
+      const response = await fetch(url + '/metadata');
+      expect(response.status).to.equal(204);
+      expect(logs).to.have.length(3);
+      expect(logs[0]).not.to.have.property('res');
+      expect(JSON.stringify(logs)).not.to.include('secret');
+    } catch (error) {
+      throw error;
+    }
   });
 
   const invalidErrors = [
@@ -314,81 +382,98 @@ describe('HTTP logging and error handling', () => {
   ];
   for (const path of invalidErrors) {
     it(`returns a sanitized 500 for ${path}`, async () => {
-      const response = await fetch(url + path);
-      expect(response.status).to.equal(500);
-      expect(await response.json()).to.deep.equal({
-        error: {
-          code: 'SERVER_ERROR',
-          message: 'Internal Server Error',
-          requestId: response.headers.get('x-request-id'),
-        },
-      });
-      expect(logs).to.have.length(1);
-      expect(logs[0].res.category).to.equal('unexpected');
-      expect(logs[0].level).to.equal(50);
-      expect(JSON.stringify(logs)).not.to.include('secret');
+      try {
+        const response = await fetch(url + path);
+        expect(response.status).to.equal(500);
+        expect(await response.json()).to.deep.equal({
+          error: {
+            code: 'SERVER_ERROR',
+            message: 'Internal Server Error',
+            requestId: response.headers.get('x-request-id'),
+          },
+        });
+        expect(logs).to.have.length(1);
+        expect(logs[0].res.category).to.equal('unexpected');
+        expect(logs[0].level).to.equal(50);
+        expect(JSON.stringify(logs)).not.to.include('secret');
+      } catch (error) {
+        throw error;
+      }
     });
   }
 
   it('preserves a known status and excludes sensitive input and response headers', async () => {
-    const response = await fetch(url + '/conflict/secret-path?token=secret-query', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer secret-token',
-        Cookie: 'session=secret-cookie',
-        'X-Request-Id': 'secret-client-id',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ password: 'secret-body' }),
-    });
-    const requestId = response.headers.get('x-request-id');
-    expect(requestId).to.match(/^[a-f0-9-]{36}$/);
-    expect(response.status).to.equal(409);
-    expect(await response.json()).to.deep.equal({
-      error: { code: 'EMAIL_ALREADY_EXISTS', message: 'Conflict', requestId },
-    });
-    expect(logs).to.have.length(1);
-    expect(logs[0].req).to.deep.equal({ method: 'POST', requestId });
-    expect(logs[0].res).to.include({
-      route: '/conflict/:id', category: 'operational', errorCode: 'EMAIL_ALREADY_EXISTS',
-    });
-    expect(logs[0].level).to.equal(40);
-    expect(JSON.stringify(logs)).not.to.include('secret');
+    try {
+      const response = await fetch(url + '/conflict/secret-path?token=secret-query', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer secret-token',
+          Cookie: 'session=secret-cookie',
+          'X-Request-Id': 'secret-client-id',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ password: 'secret-body' }),
+      });
+      const requestId = response.headers.get('x-request-id');
+      expect(requestId).to.match(/^[a-f0-9-]{36}$/);
+      expect(response.status).to.equal(409);
+      expect(await response.json()).to.deep.equal({
+        error: { code: 'EMAIL_ALREADY_EXISTS', message: 'Conflict', requestId },
+      });
+      expect(logs).to.have.length(1);
+      expect(logs[0].req).to.deep.equal({ method: 'POST', requestId });
+      expect(logs[0].res).to.include({
+        route: '/conflict/:id', category: 'operational', errorCode: 'EMAIL_ALREADY_EXISTS',
+      });
+      expect(logs[0].level).to.equal(40);
+      expect(JSON.stringify(logs)).not.to.include('secret');
+    } catch (error) {
+      throw error;
+    }
   });
 
   it('correlates a rejected async handler with one sanitized error log', async () => {
-    const response = await fetch(url + '/failure');
-    const requestId = response.headers.get('x-request-id');
-    expect(response.status).to.equal(500);
-    expect(await response.json()).to.deep.equal({
-      error: { code: 'SERVER_ERROR', message: 'Internal Server Error', requestId },
-    });
-    expect(logs).to.have.length(1);
-    expect(logs[0].level).to.equal(50);
-    expect(logs[0].req.requestId).to.equal(requestId);
-    expect(logs[0].res).to.include({ statusCode: 500, errorCode: 'SERVER_ERROR' });
-    expect(JSON.stringify(logs)).not.to.include('secret');
+    try {
+      const response = await fetch(url + '/failure');
+      const requestId = response.headers.get('x-request-id');
+      expect(response.status).to.equal(500);
+      expect(await response.json()).to.deep.equal({
+        error: { code: 'SERVER_ERROR', message: 'Internal Server Error', requestId },
+      });
+      expect(logs).to.have.length(1);
+      expect(logs[0].level).to.equal(50);
+      expect(logs[0].req.requestId).to.equal(requestId);
+      expect(logs[0].res).to.include({ statusCode: 500, errorCode: 'SERVER_ERROR' });
+      expect(JSON.stringify(logs)).not.to.include('secret');
+    } catch (error) {
+      throw error;
+    }
   });
 
   it('returns a consistent 404 without reflecting the unknown URL', async () => {
-    const ids = new Set();
-    for (let i = 0; i < 2; i++) {
-      const response = await fetch(url + '/secret-unknown');
-      const requestId = response.headers.get('x-request-id');
-      ids.add(requestId);
-      expect(response.status).to.equal(404);
-      expect(await response.json()).to.deep.equal({
-        error: { code: 'REQUEST_ERROR', message: 'Not Found', requestId },
-      });
+    try {
+      const ids = new Set();
+      for (let i = 0; i < 2; i++) {
+        const response = await fetch(url + '/secret-unknown');
+        const requestId = response.headers.get('x-request-id');
+        ids.add(requestId);
+        expect(response.status).to.equal(404);
+        expect(await response.json()).to.deep.equal({
+          error: { code: 'REQUEST_ERROR', message: 'Not Found', requestId },
+        });
+      }
+      expect(ids.size).to.equal(2);
+      expect(logs).to.have.length(2);
+      expect(JSON.stringify(logs)).not.to.include('secret');
+    } catch (error) {
+      throw error;
     }
-    expect(ids.size).to.equal(2);
-    expect(logs).to.have.length(2);
-    expect(JSON.stringify(logs)).not.to.include('secret');
   });
 
   for (const [status, level] of [[200, 40], [503, 50]]) {
     it(`logs an incomplete HTTP ${status} once at level ${level}`, async () => {
       const routes = Router();
+      /** @type {Promise<unknown[]>} */
       let closed;
       routes.get('/stream', (req, res) => {
         closed = once(res, 'close');
@@ -398,13 +483,17 @@ describe('HTTP logging and error handling', () => {
       const streamServer = createApp(log, routes).listen(0, '127.0.0.1');
       try {
         await once(streamServer, 'listening');
-        const request = get(`http://127.0.0.1:${streamServer.address().port}/stream`);
+        const address = streamServer.address();
+        if (!address || typeof address === 'string') throw new Error('Expected a TCP listener');
+        const request = get(`http://127.0.0.1:${address.port}/stream`);
         const [response] = await once(request, 'response');
         response.destroy();
         await closed;
         expect(logs).to.have.length(1);
         expect(logs[0].level).to.equal(level);
         expect(logs[0].res).to.include({ statusCode: status, errorCode: 'REQUEST_ABORTED' });
+      } catch (error) {
+        throw error;
       } finally {
         streamServer.closeAllConnections();
         await new Promise(resolve => streamServer.close(resolve));

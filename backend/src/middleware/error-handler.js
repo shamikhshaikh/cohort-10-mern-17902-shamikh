@@ -1,10 +1,23 @@
 import { STATUS_CODES } from 'node:http';
 import { AppError } from '../app-error.js';
 
+/**
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ * @returns {void}
+ */
 export function notFound(req, res, next) {
   next(new AppError(404, 'REQUEST_ERROR'));
 }
 
+/**
+ * @param {unknown} error
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ * @returns {void | import('express').Response}
+ */
 export function errorHandler(error, req, res, next) {
   if (res.headersSent) {
     res.locals.errorCode = 'RESPONSE_FAILED';

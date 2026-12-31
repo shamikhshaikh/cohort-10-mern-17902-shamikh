@@ -5,13 +5,20 @@ import { createLogger } from '../src/config/logger.js';
 
 describe('GET /api/health', () => {
   it('returns a healthy JSON response', async () => {
+    /** @type {Array<{
+     *   req: import('../src/middleware/http-logger.js').RequestLog,
+     *   res: import('../src/middleware/http-logger.js').ResponseLog,
+     *   responseTime: number
+     * }>} */
     const logs = [];
     const app = createApp(createLogger('info', { write: line => logs.push(JSON.parse(line)) }));
     const server = app.listen(0, '127.0.0.1');
 
     try {
       await once(server, 'listening');
-      const response = await fetch(`http://127.0.0.1:${server.address().port}/api/health`);
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('Expected a TCP listener');
+      const response = await fetch(`http://127.0.0.1:${address.port}/api/health`);
       expect(response.status).to.equal(200);
       expect(response.headers.get('content-type')).to.include('application/json');
       expect(await response.json()).to.deep.equal({ status: 'ok' });
