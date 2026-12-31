@@ -1,7 +1,8 @@
 import { STATUS_CODES } from 'node:http';
+import { AppError } from '../app-error.js';
 
 export function notFound(req, res, next) {
-  next(Object.assign(new Error(), { status: 404 }));
+  next(new AppError(404, 'REQUEST_ERROR'));
 }
 
 export function errorHandler(error, req, res, next) {
@@ -10,12 +11,11 @@ export function errorHandler(error, req, res, next) {
     return res.destroy();
   }
 
-  const status = error.status ?? error.statusCode;
-  const validStatus = Number.isInteger(status) && status >= 400 && status <= 599;
-  const statusCode = validStatus ? status : 500;
-  const message = STATUS_CODES[statusCode] ?? 'Request failed';
-  const code = statusCode >= 500 ? 'SERVER_ERROR' : 'REQUEST_ERROR';
+  const known = AppError.isTrusted(error);
+  const status = known ? error.status : 500;
+  const code = known ? error.code : 'SERVER_ERROR';
 
   res.locals.errorCode = code;
-  res.status(statusCode).json({ error: { code, message, requestId: req.id } });
+  res.locals.errorCategory = known ? 'operational' : 'unexpected';
+  res.status(status).json({ error: { code, message: STATUS_CODES[status], requestId: req.id } });
 }

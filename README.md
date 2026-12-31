@@ -37,14 +37,36 @@ headers, bodies and exception details. Errors use the same ID in the response:
 {"error":{"code":"REQUEST_ERROR","message":"Not Found","requestId":"<request ID>"}}
 ```
 
-Express 5 forwards rejected route promises to the error handler. Set a numeric
-`status` on an expected error. The handler uses standard HTTP messages and
-defaults to 500. If output has already started it closes the response.
+Express 5 forwards rejected route promises to the error handler. Import
+`AppError` from `src/app-error.js` for expected failures, for example
+`throw new AppError(409, 'CONFLICT')`. Use a standard 4xx or 5xx status and a
+fixed public code (uppercase letters, digits and underscores, starting with
+a letter, up to 64 characters). Both fields are immutable. Other exceptions
+return a generic 500 regardless of their status properties.
 
-For future activity events, use `req.log.info` after a successful operation.
-Use a fixed event name and only internal user and note IDs as applicable.
-Never pass credentials, raw errors, request objects or note text into messages
-or metadata. Field redaction cannot protect arbitrary text.
+If output has started, the handler closes the response instead of sending a
+second body. An incomplete transmission can originate on either side.
+It logs `REQUEST_ABORTED` at warning level, or error level for a sent 5xx.
+Explicit response failures remain errors. Logs include the status only if sent.
+
+Use a fixed message alone or put approved metadata before the message:
+
+```js
+logger.info('Server ready');
+logger.info({ event: 'server.started', port: 3000 }, 'Server started');
+req.log.info({ event: 'request.processed', userId }, 'Request processed');
+```
+
+Formatting arguments such as `logger.info('Port %s', port)` produce
+`Unsupported log arguments`. Register fixed event, operation, category and
+diagnostic names in `src/config/logger.js` before using them. Use positive
+integer IDs, valid ports and nonnegative durations in milliseconds.
+`req.log` inherits the server-generated ID. Do not supply your own request ID.
+
+The output filter also applies to child loggers and `setBindings()`. It drops
+unapproved metadata, including nested application objects and arrays.
+Never put user input or credentials in messages, public codes or bindings.
+Binding values can remain in memory even when omitted from output.
 
 ## Set up MySQL locally
 
