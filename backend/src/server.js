@@ -8,7 +8,8 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 } else {
   app.listen(port, (error) => {
     if (error) {
-      logger.fatal({ port, code: error.code }, 'Failed to start Notes API');
+      const code = 'code' in error ? error.code : undefined;
+      logger.fatal({ port, code }, 'Failed to start Notes API');
       process.exitCode = 1;
       return;
     }

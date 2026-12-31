@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "noImplicitAny": true,
+    "strictNullChecks": true,
+    "skipLibCheck": true,
+    "target": "ES2022",
+    "module": "NodeNext"
+  },
+  "include": [
+    "src/server.js",
+    "src/app.js",
+    "src/app-error.js",
+    "src/config/logger.js",
+    "src/middleware/**/*.js",
+    "src/routes/health.routes.js",
+    "tests/health.test.js",
+    "tests/logging.test.js",
+    "tests/server.test.js"
+  ]
+}

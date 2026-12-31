@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { get } from 'node:http';
+import { get, IncomingMessage } from 'node:http';
 import { once } from 'node:events';
 import { expect } from 'chai';
 import { json, Router } from 'express';
@@ -12,10 +12,19 @@ import { createLogger } from '../src/config/logger.js';
  * @property {number} level
  * @property {number} time
  * @property {string} msg
+ * @property {number} [userId]
  * @property {number} [responseTime]
  * @property {import('../src/middleware/http-logger.js').RequestLog} [req]
  * @property {import('../src/middleware/http-logger.js').ResponseLog} [res]
  */
+
+/**
+ * @param {string} line
+ * @returns {LogRecord}
+ */
+function parseLog(line) {
+  return JSON.parse(line);
+}
 
 describe('Application logger', () => {
   it('defaults to info and filters messages at the configured threshold', () => {
@@ -28,7 +37,7 @@ describe('Application logger', () => {
     for (const [level, expected] of cases) {
       /** @type {string[]} */
       const messages = [];
-      const log = createLogger(level, { write: line => messages.push(JSON.parse(line).msg) });
+      const log = createLogger(level, { write: line => messages.push(parseLog(line).msg) });
       log.debug('debug');
       log.info('info');
       log.error('error');
@@ -50,7 +59,7 @@ describe('Application logger', () => {
       expect(result.status).to.equal(0);
       expect(result.stdout).to.equal('');
       const expected = unsupported.includes(level) ? 'info' : level;
-      expect(JSON.parse(result.stderr).msg).to.equal(expected);
+      expect(parseLog(result.stderr).msg).to.equal(expected);
     });
   }
 
@@ -62,7 +71,7 @@ describe('Application logger', () => {
     });
     expect(result.status).to.equal(1);
     expect(result.stdout).to.equal('');
-    const diagnostic = JSON.parse(result.stderr);
+    const diagnostic = parseLog(result.stderr);
     expect(diagnostic.level).to.equal(60);
     expect(diagnostic.msg).to.include('PORT');
   });
@@ -70,7 +79,7 @@ describe('Application logger', () => {
   it('retains safe diagnostic context and fixed messages without exception data', () => {
     /** @type {LogRecord[]} */
     const logs = [];
-    const log = createLogger('info', { write: line => logs.push(JSON.parse(line)) });
+    const log = createLogger('info', { write: line => logs.push(parseLog(line)) });
     const err = new Error('secret-driver-message');
     log.error({ err, operation: 'connect', code: 'ECONNREFUSED' });
     log.error({ error: err, category: 'unexpected' }, 'Connection failed');
@@ -97,7 +106,7 @@ describe('Application logger', () => {
   it('preserves Pino timestamps despite root and child time bindings', () => {
     /** @type {LogRecord[]} */
     const records = [];
-    const log = createLogger('info', { write: line => records.push(JSON.parse(line)) });
+    const log = createLogger('info', { write: line => records.push(parseLog(line)) });
     const start = Date.now();
     log.setBindings({ time: 42 });
     log.info('Root');
@@ -131,7 +140,7 @@ describe('Application logger', () => {
 
     expect(lines.join('')).not.to.include('secret');
     /** @type {LogRecord[]} */
-    const records = lines.map(line => JSON.parse(line));
+    const records = lines.map(parseLog);
     expect(records).to.have.length(3);
     expect(records[0]).to.include({ userId: 7, level: 30, pid: process.pid });
     expect(records[1]).to.include({ userId: 7, noteId: 9, level: 50 });
@@ -141,7 +150,7 @@ describe('Application logger', () => {
   it('rejects invalid direct and persistent metadata without losing valid values', () => {
     /** @type {LogRecord[]} */
     const records = [];
-    const log = createLogger('info', { write: line => records.push(JSON.parse(line)) });
+    const log = createLogger('info', { write: line => records.push(parseLog(line)) });
     const bad = {
       userId: '7', noteId: -1, port: 65536, responseTime: -1, requestId: 'untrusted',
       operation: 'private text', event: 'not an event', category: ['nested'],
@@ -169,7 +178,7 @@ describe('Application logger', () => {
     log.error({ operation: 'connect' }, 'Error %s', 'secret');
     expect(lines.join('')).not.to.include('secret');
     /** @type {LogRecord[]} */
-    const records = lines.map(line => JSON.parse(line));
+    const records = lines.map(parseLog);
     expect(records[0].msg).to.equal('Ready');
     expect(records[1]).to.include({ event: 'server.started', port: 3000, msg: 'Server started' });
     expect(records.slice(2).map(record => record.msg)).to.deep.equal([
@@ -193,7 +202,7 @@ describe('Application logger', () => {
       events: [{ context: { aUThoRization: 'secret', token: 'secret', PRIVATE_KEY: 'secret' } }],
       operation: { nested: { cookie: 'secret' } },
     }, 'example');
-    expect(JSON.parse(logs[0]).userId).to.equal(7);
+    expect(parseLog(logs[0]).userId).to.equal(7);
     expect(logs[0]).not.to.include('secret');
   });
 });
@@ -293,7 +302,7 @@ describe('HTTP logging and error handling', () => {
       throw new Error('secret-after-headers');
     });
 
-    const logger = createLogger('info', { write: line => logs.push(JSON.parse(line)) });
+    const logger = createLogger('info', { write: line => logs.push(parseLog(line)) });
     server = createApp(logger, routes).listen(0, '127.0.0.1');
     try {
       await once(server, 'listening');
@@ -324,7 +333,7 @@ describe('HTTP logging and error handling', () => {
       expect(logs).to.have.length(2);
       expect(logs[0]).to.include({ event: 'request.processed', userId: 42 });
       expect(logs[1].res).to.include({ route: '/activity', statusCode: 200 });
-      for (const log of logs) expect(log.req.requestId).to.equal(requestId);
+      for (const log of logs) expect(log.req?.requestId).to.equal(requestId);
       expect(JSON.stringify(logs)).not.to.include('secret');
     } catch (error) {
       throw error;
@@ -334,14 +343,16 @@ describe('HTTP logging and error handling', () => {
   it('protects request bindings while preserving correlation and one completion', async () => {
     try {
       const response = await fetch(url + '/bindings');
+      /** @type {{id: string}} */
       const { id } = await response.json();
+      expect(id).to.be.a('string');
       expect(id).to.equal(response.headers.get('x-request-id'));
       expect(logs).to.have.length(4);
-      for (const log of logs) expect(log.req.requestId).to.equal(id);
+      for (const log of logs) expect(log.req?.requestId).to.equal(id);
       expect(logs[1]).to.include({ level: 50, userId: 9 });
       expect(logs[2]).to.include({ userId: 9, noteId: 4, event: 'request.processed' });
       expect(logs.filter(log => log.res)).to.have.length(1);
-      expect(logs[3].res.statusCode).to.equal(200);
+      expect(logs[3].res?.statusCode).to.equal(200);
       expect(JSON.stringify(logs)).not.to.include('secret');
     } catch (error) {
       throw error;
@@ -393,7 +404,7 @@ describe('HTTP logging and error handling', () => {
           },
         });
         expect(logs).to.have.length(1);
-        expect(logs[0].res.category).to.equal('unexpected');
+        expect(logs[0].res?.category).to.equal('unexpected');
         expect(logs[0].level).to.equal(50);
         expect(JSON.stringify(logs)).not.to.include('secret');
       } catch (error) {
@@ -442,7 +453,7 @@ describe('HTTP logging and error handling', () => {
       });
       expect(logs).to.have.length(1);
       expect(logs[0].level).to.equal(50);
-      expect(logs[0].req.requestId).to.equal(requestId);
+      expect(logs[0].req?.requestId).to.equal(requestId);
       expect(logs[0].res).to.include({ statusCode: 500, errorCode: 'SERVER_ERROR' });
       expect(JSON.stringify(logs)).not.to.include('secret');
     } catch (error) {
@@ -473,13 +484,13 @@ describe('HTTP logging and error handling', () => {
   for (const [status, level] of [[200, 40], [503, 50]]) {
     it(`logs an incomplete HTTP ${status} once at level ${level}`, async () => {
       const routes = Router();
-      /** @type {Promise<unknown[]>} */
+      /** @type {Promise<unknown[]> | undefined} */
       let closed;
       routes.get('/stream', (req, res) => {
         closed = once(res, 'close');
         res.status(status).write('first chunk');
       });
-      const log = createLogger('info', { write: line => logs.push(JSON.parse(line)) });
+      const log = createLogger('info', { write: line => logs.push(parseLog(line)) });
       const streamServer = createApp(log, routes).listen(0, '127.0.0.1');
       try {
         await once(streamServer, 'listening');
@@ -487,6 +498,8 @@ describe('HTTP logging and error handling', () => {
         if (!address || typeof address === 'string') throw new Error('Expected a TCP listener');
         const request = get(`http://127.0.0.1:${address.port}/stream`);
         const [response] = await once(request, 'response');
+        if (!(response instanceof IncomingMessage)) throw new Error('Expected an HTTP response');
+        if (!closed) throw new Error('Stream close listener was not registered');
         response.destroy();
         await closed;
         expect(logs).to.have.length(1);
@@ -512,7 +525,7 @@ describe('HTTP logging and error handling', () => {
     }
     expect(interrupted).to.equal(true);
     expect(logs).to.have.length(1);
-    expect(logs[0].res.errorCode).to.equal('RESPONSE_FAILED');
+    expect(logs[0].res?.errorCode).to.equal('RESPONSE_FAILED');
     expect(JSON.stringify(logs)).not.to.include('secret');
   });
 });

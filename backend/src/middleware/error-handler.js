@@ -1,6 +1,8 @@
 import { STATUS_CODES } from 'node:http';
 import { AppError } from '../app-error.js';
 
+/** @typedef {{errorCode?: string, errorCategory?: 'operational' | 'unexpected'}} ErrorLocals */
+
 /**
  * @param {import('express').Request} req
  * @param {import('express').Response} res
@@ -14,9 +16,9 @@ export function notFound(req, res, next) {
 /**
  * @param {unknown} error
  * @param {import('express').Request} req
- * @param {import('express').Response} res
+ * @param {import('express').Response<unknown, ErrorLocals>} res
  * @param {import('express').NextFunction} next
- * @returns {void | import('express').Response}
+ * @returns {void | import('express').Response<unknown, ErrorLocals>}
  */
 export function errorHandler(error, req, res, next) {
   if (res.headersSent) {

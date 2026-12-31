@@ -9,7 +9,9 @@ describe('Server startup', () => {
 
     try {
       await once(listener, 'listening');
-      const port = String(listener.address().port);
+      const address = listener.address();
+      if (!address || typeof address === 'string') throw new Error('Expected a TCP listener');
+      const port = String(address.port);
       const result = spawnSync(process.execPath, ['src/server.js'], {
         env: { ...process.env, PORT: port },
         encoding: 'utf8',

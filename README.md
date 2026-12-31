@@ -18,8 +18,21 @@ In another terminal, run `curl -i http://localhost:3000/api/health`
 using your configured port. Expect HTTP 200 and `{"status":"ok"}`.
 This checks the HTTP server only. No database is required yet.
 
-Run `npm test` from `backend` to run the Mocha and Chai tests.
-They start their own server on an available local port.
+## Backend quality checks
+
+From the repository root, install dependencies including development tools,
+check the JavaScript types and run the Mocha and Chai tests.
+
+```bash
+cd backend
+npm ci
+npm run typecheck
+npm test
+```
+
+The type check covers server startup, HTTP logging, error handling, the health
+route and their tests. It uses JSDoc and emits no files. The tests start their
+own server on an available local port.
 
 ## Logging and HTTP errors
 

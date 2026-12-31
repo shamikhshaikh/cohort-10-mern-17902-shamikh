@@ -2,16 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { pinoHttp } from 'pino-http';
 
-/** @import { Request, Response } from 'express' */
+/** @import { Request } from 'express' */
+/** @typedef {import('express').Response<unknown, import('./error-handler.js').ErrorLocals>} LogResponse */
 /** @typedef {{requestId?: string, method?: string}} RequestLog */
 /** @typedef {{statusCode?: number, route: string, errorCode?: string, category?: string}} ResponseLog */
 
 /**
  * @param {import('pino').Logger} logger
- * @returns {import('pino-http').HttpLogger<Request, Response>}
+ * @returns {import('pino-http').HttpLogger<Request, LogResponse>}
  */
 export function httpLogger(logger) {
-  /** @type {import('pino-http').Options<Request, Response>} */
+  /** @type {import('pino-http').Options<Request, LogResponse>} */
   const options = {
     logger,
     genReqId(req, res) {
@@ -38,7 +39,7 @@ export function httpLogger(logger) {
        */
       res(res) {
         if (!(res instanceof ServerResponse)) return undefined;
-        const response = /** @type {ServerResponse & Partial<Response>} */ (res);
+        const response = /** @type {ServerResponse & Partial<LogResponse>} */ (res);
         const route = response.req?.route?.path;
         const { errorCode, errorCategory } = response.locals ?? {};
         return {
