@@ -18,6 +18,7 @@ describe('Server startup', () => {
 
       expect(result.status).to.equal(1);
       expect(result.stderr).to.include('EADDRINUSE').and.include(port);
+      expect(result.stderr).not.to.include('Notes API listening');
       expect(result.stdout).not.to.include('Notes API listening');
     } finally {
       listener.close();

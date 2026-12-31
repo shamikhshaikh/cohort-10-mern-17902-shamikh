@@ -1,16 +1,18 @@
 import app from './app.js';
+import logger from './config/logger.js';
 
 const port = Number(process.env.PORT ?? 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
-  throw new Error('PORT must be an integer between 1 and 65535');
+  logger.fatal('PORT must be an integer between 1 and 65535');
+  process.exitCode = 1;
+} else {
+  app.listen(port, (error) => {
+    if (error) {
+      logger.fatal({ port, code: error.code }, 'Failed to start Notes API');
+      process.exitCode = 1;
+      return;
+    }
+
+    logger.info({ port }, 'Notes API listening');
+  });
 }
-
-app.listen(port, (error) => {
-  if (error) {
-    console.error(`Failed to start Notes API on port ${port}: ${error.message}`);
-    process.exitCode = 1;
-    return;
-  }
-
-  console.log(`Notes API listening on port ${port}`);
-});

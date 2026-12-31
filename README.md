@@ -21,6 +21,31 @@ This checks the HTTP server only. No database is required yet.
 Run `npm test` from `backend` to run the Mocha and Chai tests.
 They start their own server on an available local port.
 
+## Logging and HTTP errors
+
+The server writes Pino JSON to stderr in development and production.
+Set `LOG_LEVEL` in `backend/.env` to `trace`, `debug`, `info`, `warn`, `error`
+or `fatal`. Missing or unknown values default to `info`. Higher thresholds
+suppress lower levels, including successful requests and startup at `warn`.
+
+Each request gets a server-generated UUID in `X-Request-Id` and `req.id`.
+One completion record includes the method, registered route (or `unmatched`),
+status, duration in milliseconds and request ID. It excludes raw URLs,
+headers, bodies and exception details. Errors use the same ID in the response:
+
+```json
+{"error":{"code":"REQUEST_ERROR","message":"Not Found","requestId":"<request ID>"}}
+```
+
+Express 5 forwards rejected route promises to the error handler. Set a numeric
+`status` on an expected error. The handler uses standard HTTP messages and
+defaults to 500. If output has already started it closes the response.
+
+For future activity events, use `req.log.info` after a successful operation.
+Use a fixed event name and only internal user and note IDs as applicable.
+Never pass credentials, raw errors, request objects or note text into messages
+or metadata. Field redaction cannot protect arbitrary text.
+
 ## Set up MySQL locally
 
 Use MySQL 8.4 with the MySQL command-line client. From `backend`, copy
