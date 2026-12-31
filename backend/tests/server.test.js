@@ -9,7 +9,9 @@ describe('Server startup', () => {
 
     try {
       await once(listener, 'listening');
-      const port = String(listener.address().port);
+      const address = listener.address();
+      if (!address || typeof address === 'string') throw new Error('Expected a TCP listener');
+      const port = String(address.port);
       const result = spawnSync(process.execPath, ['src/server.js'], {
         env: { ...process.env, PORT: port },
         encoding: 'utf8',
@@ -18,6 +20,7 @@ describe('Server startup', () => {
 
       expect(result.status).to.equal(1);
       expect(result.stderr).to.include('EADDRINUSE').and.include(port);
+      expect(result.stderr).not.to.include('Notes API listening');
       expect(result.stdout).not.to.include('Notes API listening');
     } finally {
       listener.close();

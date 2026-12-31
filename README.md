@@ -18,8 +18,68 @@ In another terminal, run `curl -i http://localhost:3000/api/health`
 using your configured port. Expect HTTP 200 and `{"status":"ok"}`.
 This checks the HTTP server only. No database is required yet.
 
-Run `npm test` from `backend` to run the Mocha and Chai tests.
-They start their own server on an available local port.
+## Backend quality checks
+
+From the repository root, install dependencies including development tools,
+check the JavaScript types and run the Mocha and Chai tests.
+
+```bash
+cd backend
+npm ci
+npm run typecheck
+npm test
+```
+
+The type check covers server startup, HTTP logging, error handling, the health
+route and their tests. It uses JSDoc and emits no files. The tests start their
+own server on an available local port.
+
+## Logging and HTTP errors
+
+The server writes Pino JSON to stderr in development and production.
+Set `LOG_LEVEL` in `backend/.env` to `trace`, `debug`, `info`, `warn`, `error`
+or `fatal`. Missing or unknown values default to `info`. Higher thresholds
+suppress lower levels, including successful requests and startup at `warn`.
+
+Each request gets a server-generated UUID in `X-Request-Id` and `req.id`.
+One completion record includes the method, registered route (or `unmatched`),
+status, duration in milliseconds and request ID. It excludes raw URLs,
+headers, bodies and exception details. Errors use the same ID in the response:
+
+```json
+{"error":{"code":"REQUEST_ERROR","message":"Not Found","requestId":"<request ID>"}}
+```
+
+Express 5 forwards rejected route promises to the error handler. Import
+`AppError` from `src/app-error.js` for expected failures, for example
+`throw new AppError(409, 'CONFLICT')`. Use a standard 4xx or 5xx status and a
+fixed public code (uppercase letters, digits and underscores, starting with
+a letter, up to 64 characters). Both fields are immutable. Other exceptions
+return a generic 500 regardless of their status properties.
+
+If output has started, the handler closes the response instead of sending a
+second body. An incomplete transmission can originate on either side.
+It logs `REQUEST_ABORTED` at warning level, or error level for a sent 5xx.
+Explicit response failures remain errors. Logs include the status only if sent.
+
+Use a fixed message alone or put approved metadata before the message:
+
+```js
+logger.info('Server ready');
+logger.info({ event: 'server.started', port: 3000 }, 'Server started');
+req.log.info({ event: 'request.processed', userId }, 'Request processed');
+```
+
+Formatting arguments such as `logger.info('Port %s', port)` produce
+`Unsupported log arguments`. Register fixed event, operation, category and
+diagnostic names in `src/config/logger.js` before using them. Use positive
+integer IDs, valid ports and nonnegative durations in milliseconds.
+`req.log` inherits the server-generated ID. Do not supply your own request ID.
+
+The output filter also applies to child loggers and `setBindings()`. It drops
+unapproved metadata, including nested application objects and arrays.
+Never put user input or credentials in messages, public codes or bindings.
+Binding values can remain in memory even when omitted from output.
 
 ## Set up MySQL locally
 
